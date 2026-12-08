@@ -1,13 +1,10 @@
 package org.fossify.messages.dialogs
 
 import android.annotation.SuppressLint
-import android.net.Uri
-import android.provider.DocumentsContract
 import androidx.appcompat.app.AlertDialog
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToStream
 import org.fossify.commons.extensions.getAlertDialogBuilder
-import org.fossify.commons.extensions.getCurrentFormattedDateTime
 import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.isAValidFilename
 import org.fossify.commons.extensions.setupDialogStuff
@@ -21,10 +18,11 @@ import org.fossify.messages.activities.SimpleActivity
 import org.fossify.messages.databinding.DialogExportMessagesBinding
 import org.fossify.messages.extensions.config
 import org.fossify.messages.helpers.MessagesReader
+import org.fossify.messages.helpers.backupTimestamp
+import org.fossify.messages.helpers.writeBackup
 
 class ExportMessagesDialog(
     private val activity: SimpleActivity,
-    private val callback: (fileName: String) -> Unit,
 ) {
     private val config = activity.config
     private var dialog: AlertDialog? = null
@@ -34,7 +32,7 @@ class ExportMessagesDialog(
         exportSmsCheckbox.isChecked = config.exportSms
         exportMmsCheckbox.isChecked = config.exportMms
         exportMessagesFilename.setText(
-            "${activity.getString(R.string.messages)}_${activity.getCurrentFormattedDateTime()}"
+            "messages_${backupTimestamp()}"
         )
     }
 
@@ -55,7 +53,7 @@ class ExportMessagesDialog(
                         val filename = binding.exportMessagesFilename.value
                         when {
                             filename.isEmpty() -> activity.toast(org.fossify.commons.R.string.empty_name)
-                            filename.isAValidFilename() -> callback(filename)
+                            filename.isAValidFilename() -> exportMessages("$filename.json")
                             else -> activity.toast(org.fossify.commons.R.string.invalid_name)
                         }
                     }
@@ -63,7 +61,7 @@ class ExportMessagesDialog(
             }
     }
 
-    fun exportMessages(uri: Uri) {
+    private fun exportMessages(filename: String) {
         dialog!!.apply {
             setCanceledOnTouchOutside(false)
             arrayOf(
@@ -80,14 +78,13 @@ class ExportMessagesDialog(
             binding.exportProgress.post {
                 binding.exportProgress.show()
             }
-            export(uri)
+            export(filename)
         }
     }
 
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
-    private fun export(uri: Uri) {
+    private fun export(filename: String) {
         ensureBackgroundThread {
-            var success = false
             try {
                 MessagesReader(activity).getMessagesToExport(
                     getSms = config.exportSms,
@@ -99,25 +96,15 @@ class ExportMessagesDialog(
                         return@getMessagesToExport
                     }
                     val json = Json { encodeDefaults = true }
-                    activity.contentResolver.openOutputStream(uri)!!.buffered()
-                        .use { outputStream ->
-                            json.encodeToStream(messagesToExport, outputStream)
-                        }
-                    success = true
+                    activity.writeBackup(filename, "application/json") { outputStream ->
+                        outputStream.buffered().use { json.encodeToStream(messagesToExport, it) }
+                        true
+                    }
                     activity.toast(org.fossify.commons.R.string.exporting_successful)
                 }
-            } catch (e: Throwable) {
-                activity.showErrorToast(e.toString())
+            } catch (e: Exception) {
+                activity.showErrorToast(e)
             } finally {
-                if (!success) {
-                    // delete the file to avoid leaving behind an empty/corrupt file
-                    try {
-                        DocumentsContract.deleteDocument(activity.contentResolver, uri)
-                    } catch (_: Exception) {
-                        // ignored because we don't want to show two error messages
-                    }
-                }
-
                 dismiss()
             }
         }

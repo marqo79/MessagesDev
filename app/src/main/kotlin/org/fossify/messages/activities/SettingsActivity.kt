@@ -23,6 +23,7 @@ import org.fossify.commons.helpers.FONT_SIZE_LARGE
 import org.fossify.commons.helpers.FONT_SIZE_MEDIUM
 import org.fossify.commons.helpers.FONT_SIZE_SMALL
 import org.fossify.commons.helpers.NavigationIcon
+import org.fossify.commons.helpers.PERMISSION_WRITE_STORAGE
 import org.fossify.commons.helpers.PROTECTION_FINGERPRINT
 import org.fossify.commons.helpers.SHOW_ALL_TABS
 import org.fossify.commons.helpers.ensureBackgroundThread
@@ -53,7 +54,6 @@ import kotlin.system.exitProcess
 class SettingsActivity : SimpleActivity() {
     private var blockedNumbersAtPause = -1
     private var recycleBinMessages = 0
-    private val messagesFileType = "application/json"
     private val messageImportFileTypes = buildList {
         add("application/json")
         add("application/xml")
@@ -67,16 +67,6 @@ class SettingsActivity : SimpleActivity() {
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
                 MessagesImporter(this).importMessages(uri)
-            }
-        }
-
-    private var exportMessagesDialog: ExportMessagesDialog? = null
-
-    private val saveDocument =
-        registerForActivityResult(ActivityResultContracts.CreateDocument(messagesFileType)) { uri ->
-            if (uri != null) {
-                toast(org.fossify.commons.R.string.exporting)
-                exportMessagesDialog?.exportMessages(uri)
             }
         }
 
@@ -143,8 +133,12 @@ class SettingsActivity : SimpleActivity() {
 
     private fun setupMessagesExport() {
         binding.settingsExportMessagesHolder.setOnClickListener {
-            exportMessagesDialog = ExportMessagesDialog(this) { fileName ->
-                saveDocument.launch("$fileName.json")
+            if (isQPlus()) {
+                ExportMessagesDialog(this)
+            } else {
+                handlePermission(PERMISSION_WRITE_STORAGE) { granted ->
+                    if (granted) ExportMessagesDialog(this)
+                }
             }
         }
     }
